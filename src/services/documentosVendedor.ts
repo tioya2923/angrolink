@@ -166,6 +166,8 @@ async function enviarImagemPrivada(
   tipoDocumento: TipoDocumentoVendedor,
   lado: 'frente' | 'verso',
   ficheiro: File,
+  cliente = supabase,
+  exigir?: () => Promise<unknown>,
 ) {
   validarImagemDocumentoVendedor(ficheiro);
   const caminho = criarCaminhoDocumentoVendedor(
@@ -175,7 +177,8 @@ async function enviarImagemPrivada(
     lado,
     extensaoSegura(ficheiro),
   );
-  const { error } = await supabase.storage
+  await exigir?.();
+  const { error } = await cliente.storage
     .from(BUCKET_DOCUMENTOS_VENDEDORES)
     .upload(caminho, ficheiro, { contentType: ficheiro.type, upsert: false });
   if (error) throw error;
@@ -186,9 +189,16 @@ async function enviarImagemPrivada(
 export async function submeterDocumentosVendedor(
   vendedorId: string,
   documentos: DocumentoVendedorParaSubmissao[],
+  contexto?: { cliente: typeof supabase; exigir: () => Promise<{ user: { id: string } }> },
 ) {
   validarDocumentosParaSubmissao(documentos);
-  const utilizador = await obterUtilizadorAutenticado();
+  const cliente = contexto?.cliente ?? supabase;
+  const utilizador = contexto ? (await contexto.exigir()).user : await obterUtilizadorAutenticado();
+  const revalidar = contexto ? async () => {
+    const data = await contexto.exigir();
+    if (data.user.id !== utilizador.id) throw new Error('A identidade do cadastro foi alterada. Não repitas o envio.');
+    return data;
+  } : undefined;
   const registos: DocumentoVendedorInsert[] = [];
 
   for (const documento of documentos) {
@@ -198,6 +208,8 @@ export async function submeterDocumentosVendedor(
       documento.tipo_documento,
       'frente',
       documento.frente,
+      cliente,
+      revalidar,
     );
     const verso_path = documento.verso
       ? await enviarImagemPrivada(
@@ -206,6 +218,8 @@ export async function submeterDocumentosVendedor(
         documento.tipo_documento,
         'verso',
         documento.verso,
+        cliente,
+        revalidar,
       )
       : null;
     registos.push({
@@ -218,7 +232,8 @@ export async function submeterDocumentosVendedor(
     });
   }
 
-  const { data, error } = await supabase
+  await revalidar?.();
+  const { data, error } = await cliente
     .from('documentos_vendedor')
     .insert(registos)
     .select('*');

@@ -400,7 +400,7 @@ export async function uploadImagemProduto(file: File) {
 // =============================
 // Usado para foto de perfil do vendedor.
 // Fica separado do bucket de produtos.
-export async function uploadImagemVendedor(file: File) {
+export async function uploadImagemVendedor(file: File, cliente = supabase, exigir?: () => Promise<{ user: { id: string } }>) {
   const tiposPermitidos = ['image/jpeg', 'image/png', 'image/webp'];
 
   if (!tiposPermitidos.includes(file.type)) {
@@ -422,7 +422,7 @@ export async function uploadImagemVendedor(file: File) {
     file.name.split('.').pop()?.toLowerCase() ||
     'jpg';
 
-  const { data: dadosAuth, error: erroAuth } = await supabase.auth.getUser();
+  const { data: dadosAuth, error: erroAuth } = await cliente.auth.getUser();
   const user = dadosAuth.user;
 
   if (erroAuth || !user) {
@@ -433,7 +433,9 @@ export async function uploadImagemVendedor(file: File) {
 
   const fileName = `${user.id}/perfil-${identificadorImagem}.${extensao}`;
 
-  const { error } = await supabase.storage
+  const revalidado = await exigir?.();
+  if (revalidado && revalidado.user.id !== user.id) throw new Error('A identidade do cadastro foi alterada. Não repitas o envio.');
+  const { error } = await cliente.storage
     .from(BUCKET_VENDEDORES)
     .upload(fileName, file, {
       cacheControl: '3600',
@@ -446,7 +448,7 @@ export async function uploadImagemVendedor(file: File) {
     throw new Error('Não foi possível enviar a imagem.');
   }
 
-  const { data } = supabase.storage
+  const { data } = cliente.storage
     .from(BUCKET_VENDEDORES)
     .getPublicUrl(fileName);
 
@@ -506,8 +508,8 @@ interface CriarProdutoParams extends Partial<AtributosLogisticosProduto> {
   quantidade_minima?: number;
 }
 
-export async function fetchMeuVendedor(opcoes?: { lancarErro?: boolean }): Promise<Vendedor | null> {
-  const { data, error } = await supabase.rpc('obter_meu_vendedor');
+export async function fetchMeuVendedor(opcoes?: { lancarErro?: boolean }, cliente = supabase): Promise<Vendedor | null> {
+  const { data, error } = await cliente.rpc('obter_meu_vendedor');
   if (error) {
     console.error('Erro ao buscar o próprio vendedor:', error);
     if (opcoes?.lancarErro) throw error;
