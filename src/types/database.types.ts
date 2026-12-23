@@ -5533,6 +5533,13 @@ export type Database = {
           telefone_existe: boolean
         }[]
       }
+      verificar_disponibilidade_admissao: {
+        Args: { p_email?: string; p_telefone: string }
+        Returns: {
+          email_existe: boolean
+          telefone_existe: boolean
+        }[]
+      }
       vincular_conversa_pre_compra_encomenda: {
         Args: { p_conversa_id: string; p_encomenda_id: string }
         Returns: undefined
